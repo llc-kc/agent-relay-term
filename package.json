@@ -43,10 +43,12 @@
     ],
     "win": {
       "target": "dir",
+      "icon": "src/icon.png",
       "executableName": "Agent Relay Term"
     },
     "linux": {
       "target": "dir",
+      "icon": "src/icon.png",
       "category": "System",
       "maintainer": "Agent Relay Term <maintainers@example.invalid>"
     }

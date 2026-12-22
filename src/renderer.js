@@ -403,20 +403,37 @@ $('history').onclick = handle(async () => {
   for (const record of records) {
     const button = document.createElement('button');
     button.className = 'history-link';
-    button.textContent = new Date(record.modified).toLocaleString() + ' · ' + record.id.slice(0, 8);
+    button.textContent = new Date(record.modified).toLocaleString() + ' · ' + record.filename;
     button.onclick = handle(async () => {
       const runs = new Map();
       const request = ++historyRequest;
       const history = await api.history(record.id);
       if (request !== historyRequest) return;
-      for (const event of history.events) addRunEvent(runs, event);
+      for (const event of history.events) {
+        if (event.executionId) addRunEvent(runs, event);
+      }
       if (!history.active) {
         for (const run of runs.values()) {
           if (['accepted', 'running', 'interrupt_requested', 'truncated'].includes(run.type)) run.type = 'unknown';
         }
       }
       body.replaceChildren();
-      for (const [id, run] of runs) drawRun(runs, id, run, body);
+      const shown = new Set();
+      for (const event of history.events) {
+        if (event.executionId) {
+          if (!shown.has(event.executionId)) {
+            shown.add(event.executionId);
+            drawRun(runs, event.executionId, runs.get(event.executionId), body);
+          }
+        } else {
+          const row = document.createElement('pre');
+          row.className = 'run';
+          const detail = event.source === 'manual' ? '人工 · ' + event.command :
+            [event.type, event.from && event.from + ' → ' + event.to, event.reason, event.expiresAt].filter(Boolean).join(' · ');
+          row.textContent = new Date(event.time).toLocaleString() + ' · ' + detail;
+          body.prepend(row);
+        }
+      }
     });
     body.append(button);
   }

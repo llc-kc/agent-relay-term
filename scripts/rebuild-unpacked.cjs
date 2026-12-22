@@ -83,6 +83,18 @@ async function rebuild(requestedPlatform) {
   const backup = path.join(stage, 'previous');
   if (fs.existsSync(destination)) {
     if (fs.realpathSync(destination) !== destination) throw new Error('Unexpected existing build: ' + destination);
+    for (const entry of fs.readdirSync(destination, { withFileTypes: true })) {
+      if (entry.isFile() && /^relay-.*-[a-f0-9-]{36}\.jsonl$/.test(entry.name)) {
+        fs.copyFileSync(path.join(destination, entry.name), path.join(candidate, entry.name), fs.constants.COPYFILE_EXCL);
+      }
+    }
+    const logDirectory = 'agent-relay-term-logs';
+    const existingLogs = path.join(destination, logDirectory);
+    if (fs.existsSync(existingLogs)) {
+      fs.cpSync(existingLogs, path.join(candidate, logDirectory), {
+        recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true
+      });
+    }
     await rename(destination, backup);
   }
   try {

@@ -1,7 +1,7 @@
 const { randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createBridge, FrameParser } = require('./bridge.cjs');
+const { createAuditBootstrap, createBridge, framePrefix, FrameParser } = require('./bridge.cjs');
 
 const OUTPUT_LIMIT = 1024 * 1024;
 const MAX_RUNS = 100;
@@ -11,38 +11,49 @@ class Session {
     this.profile = profile;
     this.tabId = tab.id;
     this.tabNumber = tab.number;
+    this.windowId = tab.windowId;
     this.id = randomUUID();
-    this.directory = directory;
     this.publish = publish;
     this.mode = 'manual';
     this.run = null;
     this.runs = new Map();
     this.requests = new Map();
     this.sequence = 0;
+    this.prefix = framePrefix();
+    this.auditBootstrap = createAuditBootstrap(this.prefix);
+    this.bridge = createBridge(this.prefix);
+    this.parser = new FrameParser(this.prefix, data => this.output(data), frame => this.frame(frame));
+    const label = Array.from(this.tabName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')).slice(0, 40).join('').replace(/[. ]+$/, '') || 'tab';
+    const timestamp = new Date().toISOString().replaceAll(':', '-');
+    this.logPath = path.join(directory, `relay-${timestamp}-win${this.windowId ?? 0}-tab${this.tabNumber}-${label}-${this.id}.jsonl`);
+    const { kind = 'ssh', host, port, user } = profile;
+    this.record('session_opened', { kind, host, port, user });
   }
 
   get tabName() {
     return this.profile.name + (this.tabNumber === 1 ? '' : ' (' + this.tabNumber + ')');
   }
 
-  get logPath() {
-    return path.join(this.directory, this.id + '.jsonl');
-  }
-
-  append(run, type, fields = {}) {
+  record(type, fields = {}) {
     const event = {
       seq: ++this.sequence, time: new Date().toISOString(), type,
-      tabId: this.tabId, tab: this.tabName, sessionId: this.id,
-      executionId: run.id, ...fields
+      windowId: this.windowId, tabId: this.tabId, tab: this.tabName,
+      tabNumber: this.tabNumber, sessionId: this.id, ...fields
     };
     try {
       fs.appendFileSync(this.logPath, JSON.stringify(event) + '\n', { mode: 0o600 });
     } catch (error) {
+      if (!this.logError) this.publish('notice', '无法写入历史日志：' + error.message);
       this.logError = error.message;
-      this.publish('notice', '无法写入历史日志：' + error.message);
+      if (type === 'session_opened') throw new Error('无法创建标签页日志：' + error.message);
       if (type === 'accepted') throw new Error('无法写入历史，命令未提交');
       this.releasing = true;
     }
+    return event;
+  }
+
+  append(run, type, fields = {}) {
+    const event = this.record(type, { source: 'agent', executionId: run.id, ...fields });
     run.events.push(event);
     this.publish('run', event);
   }
@@ -67,32 +78,42 @@ class Session {
     this.terminal = terminal;
     terminal.onData(data => {
       if (this.terminal !== terminal) return;
-      if (this.parser) this.parser.write(data);
-      else this.output(data);
+      this.parser.write(data);
     });
     terminal.onExit(({ exitCode, reason }) => {
       if (this.terminal !== terminal) return;
       this.terminal = null;
       this.finishArming(new Error('终端已退出，交接中止'));
-      this.parser?.flush();
+      this.parser.flush();
       this.finish('unknown', { reason: this.profile.kind ? 'Terminal exited' : 'SSH disconnected' });
       this.lease = null;
       this.pair = null;
       clearTimeout(this.recovery);
+      clearTimeout(this.auditTimer);
+      this.record('terminal_exited', { exitCode, reason });
       this.setMode('disconnected');
       this.publish('notice', reason || (this.profile.kind ? '终端已退出' : 'SSH 已退出') + '（' + exitCode + '）');
     });
   }
 
   setMode(mode) {
+    if (this.mode !== mode) this.record('mode_changed', { from: this.mode, to: mode });
     this.mode = mode;
     this.publish('mode', mode);
   }
 
+  startAudit() {
+    this.auditTimer = setTimeout(() => {
+      this.record('bash_audit_unconfirmed');
+      this.publish('notice', '未收到 Bash 命令日志就绪确认。');
+    }, 5000);
+    this.auditTimer.unref();
+    this.terminal.write(this.auditBootstrap + '\r');
+  }
+
   arm() {
     if (!this.terminal || this.mode !== 'manual') throw new Error('终端当前无法交接');
-    const bridge = createBridge();
-    this.parser = new FrameParser(bridge.prefix, data => this.output(data), frame => this.frame(frame));
+    this.record('handoff_requested');
     this.releasing = false;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -103,7 +124,7 @@ class Session {
       this.pendingArm = { resolve, reject, timer };
       this.setMode('arming');
       try {
-        this.terminal.write(bridge.bootstrap + '\r');
+        this.terminal.write(this.bridge.bootstrap + '\r');
       } catch (error) {
         this.finishArming(error);
         this.release();
@@ -116,11 +137,27 @@ class Session {
     if (!pending) return;
     this.pendingArm = null;
     clearTimeout(pending.timer);
-    if (error) pending.reject(error);
-    else pending.resolve();
+    if (error) {
+      this.record('handoff_failed', { reason: error.message });
+      pending.reject(error);
+    } else {
+      this.record('handoff_ready');
+      pending.resolve();
+    }
   }
 
   frame(frame) {
+    if (frame.kind === 'A') {
+      clearTimeout(this.auditTimer);
+      this.record('bash_audit_ready');
+      return;
+    }
+    if (frame.kind === 'M') {
+      if (frame.command !== this.bridge.bootstrap && frame.command !== this.auditBootstrap) {
+        this.record('command', { source: 'manual', command: frame.command });
+      }
+      return;
+    }
     if (frame.kind === 'R' && this.mode === 'arming') {
       this.setMode('agent_ready');
       this.finishArming();
@@ -132,6 +169,7 @@ class Session {
       return;
     }
     if (frame.kind === 'L') {
+      this.record('handoff_ended');
       this.finishArming(new Error('Bash 已退出交接'));
       this.finish('unknown', { reason: 'Bash bridge exited' });
       this.lease = null;
@@ -205,7 +243,8 @@ class Session {
     this.recovery.unref();
   }
 
-  release() {
+  release(reason = 'requested') {
+    if (this.mode !== 'manual' && this.mode !== 'disconnected') this.record('handoff_release', { reason });
     this.lease = null;
     this.pair = null;
     this.releasing = true;
@@ -221,11 +260,15 @@ class Session {
   }
 
   close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.record('session_closed');
     this.finishArming(new Error('终端已关闭，交接中止'));
     this.finish('unknown', { reason: 'Session closed' });
     this.lease = null;
     this.pair = null;
     clearTimeout(this.recovery);
+    clearTimeout(this.auditTimer);
     const terminal = this.terminal;
     this.terminal = null;
     terminal?.kill();

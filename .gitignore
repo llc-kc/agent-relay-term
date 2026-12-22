@@ -4,3 +4,5 @@ runtime/
 _int/
 .env*
 *.log
+/relay-*.jsonl
+/agent-relay-term-logs/

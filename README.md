@@ -1,52 +1,23 @@
 # Agent Relay Term
 
-Windows 11 / Ubuntu 的 SSH 桌面原型，支持已保存的 SSH 会话、WSL 发行版和 Linux 本机终端。用户可以把已登录标签页中的 Bash 暂时交给同机 Agent，在原终端同时看到 Agent 的命令和输出。第一阶段设计见 [方案文档](docs/phase1-design.md)。
+Agent Relay Term 是面向 Windows 11 和 Ubuntu 的桌面终端，支持 SSH、WSL 和 Linux 本机会话。用户可以把当前标签页中的 Bash 暂时交给同一台宿主机上的 Agent，并在原终端查看 Agent 的命令和输出。
 
-## 使用
+## 终端会话
 
-1. 点击 **新建 SSH**，填写标签名、主机、端口和用户名。使用私钥时选定 OpenSSH 私钥文件。第一次连接请核对服务器指纹。
-2. 登录对话框支持勾选 **记住此凭据**。密码与加密私钥的口令在成功认证后交由系统密钥库加密保存。私钥文件保留在原位置，应用保存文件路径。Linux 密钥库不可用时仍可手动登录。一次性验证码不会被记住。
-3. 关闭标签页后，SSH 配置仍在左侧。每次双击保存项都会新开一个独立的 SSH 标签页。用标签页的 **连接** 按钮可在原标签页重连。会话旁的清除凭据按钮可移除已保存密码或口令，删除会话会同时移除配置和已保存凭据。
-4. Windows 的 **WSL 发行版**区自动列出本机已安装的发行版，每次双击都会新开一个对应默认用户的 shell。安装新发行版后可点刷新。Ubuntu 的 **本地终端**区也可双击打开独立的本机登录 shell。
-5. SSH、WSL 和 Ubuntu 本机标签页均可独立接入 Agent。在空闲的 Bash 提示符点击 **交给 Agent**。应用会在当前 Bash 中完成交接，并复制一次性接入命令。需要换一条接入命令时，点击 **复制接入命令**。点击本身即授权持有码的 Agent 接入当前页。把命令发给运行在桌面应用宿主系统上的 Agent，它可以直接接入。授权绑定到该标签页的当前会话，可在该页随时收回。若默认 shell 不是 Bash，请先运行 bash。点击顶部 **Agent 执行记录** 查看当前标签页的实时记录，或点击 **历史记录** 查看归档。侧栏默认收起，可点右上角的 **×** 关闭。
-6. 在终端里用鼠标选中文字会自动复制到系统剪贴板，右键粘贴到当前终端。
+每个标签页拥有独立的终端会话。同一份 SSH 配置可以打开多个标签页。SSH 配置保存连接信息和私钥路径，用户选择记住的密码和私钥口令由系统密钥库管理。Windows 上的 WSL 会话使用发行版的默认用户，Ubuntu 本机会话使用本机登录 shell。
 
-CLI 的 connect 返回 lease。Agent 在当前 CLI 进程环境中设置 RELAY_LEASE 后，可以执行下表操作。
+## Agent 授权与执行
 
-| CLI 参数 | 作用 |
-| --- | --- |
-| `connect CODE` | 一次性配对，返回 lease 和会话信息。 |
-| `current` | 查询本次授权绑定的标签页及连接状态。 |
-| `exec request-1 "pwd"` | 提交命令，返回 executionId。相同请求 ID 和命令可重复查回同一次执行。 |
-| `exec request-2 --stdin` | 从 CLI 的 stdin 读取命令，适合避免本地 shell 转义。 |
-| `events EXECUTION_ID 0 --follow` | 从游标 0 订阅 JSONL 事件直到有终态。 |
-| `result EXECUTION_ID` | 查询状态、退出码及末尾输出。 |
-| `cancel EXECUTION_ID` | 请求中断正在运行的命令。 |
+用户在空闲的 Bash 标签页选择 **交给 Agent** 后，应用等待 Bash 确认就绪，然后生成并复制含一次性配对码的接入命令。宿主机上的 Agent 通过本机进程间通信向桌面应用兑换执行授权（lease）。授权绑定该标签页的当前会话，用户可随时收回。交接期间，该标签页的手工输入会暂时锁定。
 
-安装版接入命令给出随应用安装的 CLI 绝对路径，后续操作沿用同一前缀。开发版前缀是 `node cli/relay.cjs`。保留 lease 在 Agent 的本地执行环境。CLI 只接受本机 IPC，端点信息放在当前用户自己的应用数据目录中。日志记录 Agent 提交的完整命令，避免把密码与令牌作为命令参数。
+接入码从签发时开始计时，执行授权从配对成功时开始计时。应用每次签发接入码时读取可执行文件旁的 `config.yaml`，由 `pairingCodeTtlSeconds` 和 `agentLeaseTtlSeconds` 分别指定两个有效期。
 
-## 接入有效期
+桌面应用把 Agent 提交的非交互命令交由该会话中的 Bash 执行，并记录输出与退出状态。每条命令最长 2800 个 UTF-8 字节，每次执行最多保留约 1 MiB 输出。
 
-在可执行文件旁编辑 config.yaml。两项均为正整数秒数，接入码从复制时计时，Agent 授权从成功接入时计时。
+## 执行记录
 
-    pairingCodeTtlSeconds: 120
-    agentLeaseTtlSeconds: 900
+应用启动时在可执行文件同目录自动创建 `agent-relay-term-logs`（开发模式下位于项目根目录）。每次打开或重连会话时，会在该目录创建 `relay-*.jsonl`，记录人工输入的命令、Agent 提交的完整命令和执行状态，以及交接和授权的生命周期。**Agent 执行记录**显示当前标签页的实时事件，**历史记录**也可查看旧位置的日志。
 
-每次复制接入命令时读取配置。新值应用于新生成的码和使用该码取得的授权。
+人工命令采集依赖当前交互式 Bash 的命令历史和 `PS0`。应用会启用该会话的命令历史并清除历史忽略规则。采集范围为当前 Bash 中保留这些设置的命令。
 
-## 构建
-
-使用 Node.js 24，在对应的操作系统内运行。
-
-```sh
-npm ci
-npm start
-npm test
-```
-
-- Windows x64 在 PowerShell 中运行 `./scripts/rebuild-windows-unpacked.ps1`。默认可执行文件位于 `dist/win-unpacked/Agent Relay Term.exe`。
-- Linux x64 运行 `./scripts/rebuild-linux-unpacked.sh`。默认可执行文件位于 `dist/linux-unpacked/agent-relay-term`。
-- 脚本保留已有的 config.yaml。已有应用正在运行时，脚本会把新版输出到同级目录并打印路径。分发时保留整个解包目录。
-- 构建产物输出在 `dist/`。Windows 的 WSL 入口需要系统已启用 WSL 并安装至少一个发行版。没有可用的 node-pty 预构建时需要本机原生工具链。
-
-当前原型支持非交互 Agent 命令，每条命令上限 2800 UTF-8 字节，每次执行保存最多约 1 MiB 输出。Bash 交接期间同一标签页对手工输入锁定。断线或无法确认中断时，从历史核对已经收到的输出，再重新连接。集群运维流程、Windows/WSL 互操作、历史导出和删除留待后续验收。
+[Agent 操作与项目维护指南](.agents/skills/agent-relay-term/SKILL.md)

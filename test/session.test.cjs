@@ -44,6 +44,9 @@ test('same Bash preserves manual cwd and environment, persists Agent history and
     });
     session.connect(terminal);
     await waitUntil(() => data.join('').includes('relay-test$'));
+    session.startAudit();
+    const readEvents = () => fs.readFileSync(session.logPath, 'utf8').trim().split('\n').map(JSON.parse);
+    await waitUntil(() => readEvents().some(event => event.type === 'bash_audit_ready'));
     terminal.write('cd /tmp; export RELAY_TEST_VALUE=before; printf "[manual %s]\\n" "$PWD"\r');
     await waitUntil(() => data.join('').includes('[manual /tmp]'));
     await session.arm();
@@ -66,8 +69,16 @@ test('same Bash preserves manual cwd and environment, persists Agent history and
     await waitUntil(() => session.mode === 'manual');
     terminal.write('printf "[returned %s]\\n" "$RELAY_TEST_VALUE"\r');
     await waitUntil(() => data.join('').includes('[returned after]'));
-    const events = fs.readFileSync(session.logPath, 'utf8').trim().split('\n').map(JSON.parse);
+    const events = readEvents();
     assert.equal(events.filter(event => event.type === 'accepted').length, 2);
+    const manual = events.filter(event => event.source === 'manual');
+    assert.deepEqual(manual.map(event => event.command), [
+      'cd /tmp; export RELAY_TEST_VALUE=before; printf "[manual %s]\\n" "$PWD"',
+      'printf "[returned %s]\\n" "$RELAY_TEST_VALUE"'
+    ]);
+    assert.ok(manual.every(event => Number.isFinite(Date.parse(event.time))));
+    assert.ok(events.some(event => event.type === 'handoff_ready'));
+    assert.ok(events.some(event => event.type === 'handoff_ended'));
     assert.ok(!events.some(event => event.text?.includes('[manual')));
   } finally {
     session.close();
