@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Relay Term</title>
+  <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true">›_</span> Agent Relay Term</div>
+    <button id="activity-toggle" aria-controls="activity" aria-expanded="false">Agent 执行记录</button>
+    <button id="history" aria-controls="activity" aria-expanded="false">历史记录</button>
+    <button id="new" class="primary">＋ 新建 SSH</button>
+  </header>
+  <nav id="tabs" aria-label="终端标签页"></nav>
+  <main id="layout">
+    <aside class="connections" aria-label="会话">
+      <div class="list-heading"><h2>SSH 会话</h2><button id="sidebar-new" aria-label="新建 SSH 会话" title="新建 SSH 会话">＋</button></div>
+      <div id="saved-sessions"></div>
+      <div class="list-heading local-heading"><h2 id="local-title">本地终端</h2><button id="refresh-local" aria-label="刷新本地终端" title="刷新本地终端">↻</button></div>
+      <div id="local-sessions"></div>
+    </aside>
+    <section class="workspace" aria-label="终端">
+      <div id="toolbar" hidden>
+        <span id="target"></span><span id="mode" role="status"></span>
+        <button id="rename">重命名</button>
+        <button id="connect">连接</button>
+        <button id="handoff" title="授权持有接入码的 Agent 控制当前标签页，并复制接入命令">交给 Agent</button>
+        <button id="release">收回控制</button>
+        <button id="close">关闭标签</button>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <div id="terminals">
+        <div id="empty"><span class="mark">›_</span><h1>连接到你的工作环境</h1><p class="muted">双击左侧会话打开新标签页。</p><button id="empty-new" class="primary">新建 SSH 标签</button></div>
+      </div>
+    </section>
+    <aside id="activity" class="activity" aria-labelledby="activity-title" hidden>
+      <div class="list-heading">
+        <h2 id="activity-title">Agent 执行记录</h2>
+        <button id="activity-close" title="关闭侧栏" aria-label="关闭侧栏">×</button>
+      </div>
+      <div id="activity-body"></div>
+    </aside>
+  </main>
+  <dialog id="new-dialog">
+    <form id="new-form">
+      <h2>新建 SSH 标签</h2>
+      <label>标签名称<input name="name" maxlength="80" required placeholder="k8s-test"></label>
+      <div class="fields">
+        <label>主机<input name="host" required placeholder="bastion.example.com"></label>
+        <label>端口<input name="port" type="number" min="1" max="65535" value="22"></label>
+      </div>
+      <label>用户<input name="user" required autocomplete="off"></label>
+      <label>私钥路径（可选）<span class="key-row"><input name="keyPath" autocomplete="off"><button type="button" id="pick-key">浏览</button></span></label>
+      <div class="actions"><button type="button" data-close="new-dialog">取消</button><button type="submit" class="primary">连接</button></div>
+    </form>
+  </dialog>
+  <dialog id="auth-dialog">
+    <form id="auth-form">
+      <h2 id="auth-title">SSH 认证</h2>
+      <p id="auth-retry" class="muted" hidden>上次凭据未通过，请重新输入。</p>
+      <label><span id="auth-label"></span><input id="auth-value" type="password" autocomplete="off"></label>
+      <label id="remember-label" class="check-row"><input id="auth-remember" type="checkbox">记住此凭据</label>
+      <p id="auth-storage" class="muted" hidden>系统密钥库不可用，本次仍可手动登录。</p>
+      <div class="actions"><button type="button" id="cancel-auth">取消</button><button type="submit" class="primary">登录</button></div>
+    </form>
+  </dialog>
+  <dialog id="rename-dialog">
+    <form id="rename-form">
+      <h2>重命名标签</h2>
+      <label>名称<input id="new-name" required maxlength="80"></label>
+      <div class="actions"><button type="button" data-close="rename-dialog">取消</button><button type="submit" class="primary">保存</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

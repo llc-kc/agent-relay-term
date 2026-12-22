@@ -1,0 +1,54 @@
+{
+  "name": "agent-relay-term",
+  "version": "0.2.0",
+  "private": true,
+  "homepage": "https://github.com/llc-kc/agent-relay-term",
+  "description": "Shared SSH sessions for people and local agents",
+  "author": "Agent Relay Term contributors",
+  "license": "MIT",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist:linux": "electron-builder --linux --x64",
+    "dist:win": "electron-builder --win --x64"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "js-yaml": "^4.3.3",
+    "node-pty": "^1.1.0",
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "npmRebuild": false,
+    "appId": "local.agentrelay.term",
+    "productName": "Agent Relay Term",
+    "executableName": "agent-relay-term",
+    "files": [
+      "src/**",
+      "package.json",
+      "!**/*.map"
+    ],
+    "extraFiles": ["config.yaml"],
+    "extraResources": [
+      {
+        "from": "cli",
+        "to": "relay-cli"
+      }
+    ],
+    "win": {
+      "target": "dir",
+      "executableName": "Agent Relay Term"
+    },
+    "linux": {
+      "target": "dir",
+      "category": "System",
+      "maintainer": "Agent Relay Term <maintainers@example.invalid>"
+    }
+  }
+}

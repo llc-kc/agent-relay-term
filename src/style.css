@@ -1,0 +1,57 @@
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 14px system-ui, sans-serif; background: #111619; color: #e0e8e5; --panel: #171e20; --line: #293737; --muted: #9db0a9; --accent: #91e4b6; }
+body { margin: 0; display: grid; grid-template-rows: 62px 44px 1fr; height: 100vh; }
+[hidden] { display: none !important; }
+.masthead, #toolbar, .actions, #tabs, .key-row { display: flex; align-items: center; gap: 10px; }
+.masthead { padding: 0 20px; background: var(--panel); }
+.brand { margin-right: auto; font-size: 17px; font-weight: 650; display: flex; align-items: center; gap: 10px; }
+.mark { display: inline-grid; place-items: center; width: 30px; height: 30px; background: var(--accent); color: #10231a; border-radius: 6px; font-family: monospace; font-weight: 700; }
+button, input { font: inherit; }
+button { min-height: 31px; padding: 4px 10px; cursor: pointer; border: 1px solid var(--line); border-radius: 5px; color: inherit; background: #202a2a; white-space: nowrap; }
+button:hover { background: #304341; }
+button:disabled { cursor: default; opacity: .45; }
+button.primary { background: var(--accent); color: #10231a; border-color: var(--accent); font-weight: 650; }
+#tabs { overflow: auto; padding: 0 16px; border-block: 1px solid var(--line); background: #131a1c; }
+#tabs button { flex: 0 0 auto; min-width: 110px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+#tabs [aria-selected=true] { color: var(--accent); border-color: #56846c; }
+main { display: grid; grid-template-columns: minmax(158px, 19%) minmax(0, 1fr); min-height: 0; }
+main.has-activity { grid-template-columns: minmax(158px, 19%) minmax(0, 1fr) minmax(210px, 24%); }
+.workspace { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+#toolbar { min-height: 50px; padding: 7px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+#target { color: var(--muted); overflow-wrap: anywhere; }
+#mode { color: var(--accent); margin-right: auto; }
+#terminals { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.term { position: absolute; inset: 10px; }
+#empty { height: 100%; display: grid; align-content: center; justify-items: center; gap: 14px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+.activity { display: flex; flex-direction: column; padding: 16px; background: var(--panel); border-left: 1px solid var(--line); min-width: 0; min-height: 0; }
+#activity-body { overflow: auto; }
+.run { margin: 0 0 10px; padding: 10px; border: 1px solid var(--line); border-radius: 5px; }
+.run summary { cursor: pointer; overflow-wrap: anywhere; font-family: monospace; }
+.run pre, dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, monospace; }
+.status { margin: 6px 0; color: var(--accent); font-size: 12px; }
+#notice { background: #23372d; color: #c4f6db; padding: 8px 12px; overflow-wrap: anywhere; }
+dialog { width: min(480px, calc(100% - 32px)); padding: 22px; border: 1px solid #415852; border-radius: 10px; color: inherit; background: var(--panel); }
+dialog::backdrop { background: #0b1012b5; }
+label { display: grid; gap: 6px; margin: 12px 0; }
+input { width: 100%; border-radius: 5px; border: 1px solid var(--line); color: inherit; background: #101719; padding: 7px 9px; }
+.fields { display: grid; grid-template-columns: 1fr 90px; gap: 10px; }
+.actions { justify-content: flex-end; margin-top: 16px; }
+.muted { color: var(--muted); }
+.history-link { display: block; margin-bottom: 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.connections { padding: 14px 10px; overflow: auto; background: #141b1d; border-right: 1px solid var(--line); }
+.list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.list-heading h2 { margin: 0; }
+.list-heading button, .connection-actions button { padding: 0; width: 25px; min-height: 25px; }
+.local-heading { margin-top: 22px; }
+.connection-row { display: flex; align-items: center; gap: 4px; border-radius: 5px; margin-bottom: 4px; }
+.connection-row:hover { background: #202a2a; }
+.connection-entry { flex: 1; min-width: 0; text-align: left; background: transparent; border-color: transparent; display: grid; gap: 2px; padding: 5px 6px; }
+.connection-entry span { text-overflow: ellipsis; overflow: hidden; }
+.connection-entry small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.connection-actions { display: flex; gap: 4px; padding-right: 4px; }
+.connections p { font-size: 12px; padding: 0 6px; }
+.check-row { display: flex; align-items: center; gap: 8px; }
+.check-row input { width: auto; accent-color: var(--accent); }
