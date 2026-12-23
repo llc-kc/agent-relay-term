@@ -1,6 +1,6 @@
 # 点击「交给 Agent」并复制接入命令后，接入码的有效期
 pairingCodeTtlSeconds: 300
 # Agent 成功接入后，控制该标签页的有效期
-agentLeaseTtlSeconds: 3600
+agentLeaseTtlSeconds: 43200
 # Codex Node 工具单次 Relay 调用的超时
 agentNodeTimeoutSeconds: 180
