@@ -30,7 +30,7 @@ let quitting = false;
 
 function handoffConfig() {
   const file = path.join(executableDirectory, 'config.yaml');
-  const defaults = { pairingCodeTtlSeconds: 120, agentLeaseTtlSeconds: 900 };
+  const defaults = { pairingCodeTtlSeconds: 120, agentLeaseTtlSeconds: 900, agentNodeTimeoutSeconds: 180 };
   try {
     const config = loadYaml(fs.readFileSync(file, 'utf8'), { schema: CORE_SCHEMA });
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('应为键值映射');
@@ -327,6 +327,9 @@ function snapshot(session) {
 
 function agentRequest(message) {
   if (message.clientKey !== clientKey) throw new Error('Invalid local client');
+  if (message.operation === 'settings') {
+    return { nodeTimeoutMs: handoffConfig().agentNodeTimeoutSeconds * 1000 };
+  }
   if (message.operation === 'claim') {
     if (typeof message.code !== 'string') throw new Error('Pairing code required');
     const session = [...sessions.values()].find(value => value.pair?.code === message.code && value.pair.expires > Date.now());

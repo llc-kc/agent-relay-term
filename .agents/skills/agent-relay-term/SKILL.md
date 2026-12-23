@@ -7,9 +7,19 @@ description: Use a copied Agent Relay Term connect command to run and verify com
 
 1. Run the supplied `connect CODE` command once, in a shell on the desktop application's host and under the same OS user. Run the Relay CLI there even when the authorized Bash session is in SSH or WSL. Keep the CLI invocation prefix from the supplied command. It points to the bundled CLI in a packaged build or to `cli/relay.cjs` in a development checkout.
 2. Before running `connect`, choose an in-memory runtime that can retain state across turns, such as a persistent Node REPL on the desktop host. Capture the JSON response there and retain the `lease` and CLI invocation prefix for the current conversation. Pass the lease as `RELAY_LEASE` to each subsequent Relay CLI child process. Keep the code and lease out of files and user-visible logs.
-3. Run `current` to confirm the authorized session. Submit a non-interactive Bash command with `exec` and read the returned `executionId`. Follow its events and check the result before submitting the next command. Run verification through the same Relay session so its output appears in the Agent execution history.
+3. Run `current` to confirm the authorized session. Submit a non-interactive Bash command with `exec` and read the returned `executionId`. Poll its progress and verify its final result before submitting the next command. Run verification through the same Relay session so its output appears in the Agent execution history.
 
 Reuse the retained lease for later requests in the same conversation, including after returning a result to the user. Finishing a command, replying, or exiting a CLI child process does not end the handoff. Keep the runtime state available while the lease is valid. Before requesting a new handoff, check for the retained lease and use `current` to verify the session. Request a new handoff if the runtime lost the lease, authorization expired or was revoked, or the user wants a different terminal session.
+
+### Poll long-running executions
+
+- Submit the command with `exec` and return from the Node tool call as soon as the CLI returns the `executionId`. Keep the ID and lease in the persistent REPL. Use a separate short tool call for each progress check.
+- Query `result EXECUTION_ID`. While the status is `accepted` or `running`, wait a few seconds outside the Node tool call and query again. At termination, verify the status and exit code before reporting completion.
+- To read incremental output, call `events EXECUTION_ID AFTER` without `--follow`. Start `AFTER` at `0` and advance it to the last event sequence received so the next query retrieves only new events.
+- Before connecting, run `settings` with the supplied CLI prefix and no lease. Use the returned `nodeTimeoutMs` as the outer `mcp__node_repl__js` argument `timeout_ms`, alongside `code` and `title`. If using the Node tool for the settings query or connecting to an older CLI without `settings`, use `180000` milliseconds. The desktop reads `agentNodeTimeoutSeconds` from its `config.yaml` each time `settings` runs. Query it again after a config change.
+- Reserve `events --follow` for brief live monitoring expected to end comfortably within that budget. Use short polling for commands with uncertain duration because a Node tool timeout can reset the REPL and discard the in-memory lease.
+- If a progress query fails, verify the existing authorization with `current` when available and resume polling the same execution ID. If the REPL reset or the lease is unavailable, request a fresh handoff and inspect the existing execution or its output before deciding whether to retry the command.
+
 
 ### Packaged Windows CLI (`relay.cmd`)
 
@@ -56,10 +66,12 @@ Append these arguments to the same CLI invocation prefix.
 | Arguments | Behavior |
 | --- | --- |
 | `connect CODE` | Claim the single-use code and return session information and a `lease`. |
+| `settings` | Read the configured `nodeTimeoutMs` for the local Node tool. Requires no lease. |
 | `current` | Show the authorized session and its connection state. |
 | `exec request-1 "pwd"` | Submit a command and return its `executionId`. Use a new request ID for each new command. After an uncertain submission, retry with the same request ID and identical command to retrieve the same execution. |
 | `exec request-2 --stdin` | Submit the command text from the CLI process's standard input to avoid host-shell quoting. |
-| `events EXECUTION_ID 0 --follow` | Stream JSONL events until execution ends. To resume, replace `0` with the last received event's `seq`. |
+| `events EXECUTION_ID AFTER` | Return new JSONL events since the last received `seq` and exit. Start at `0`. |
+| `events EXECUTION_ID AFTER --follow` | Stream JSONL events until execution ends. Use the configured Node tool timeout for brief live monitoring. |
 | `result EXECUTION_ID` | Query execution status, exit code, and trailing output. |
 | `cancel EXECUTION_ID` | Request interruption. Check subsequent events or the result to confirm the outcome. |
 

@@ -35,6 +35,8 @@ async function main() {
   const lease = process.env.RELAY_LEASE;
   if (operation === 'connect' && first) {
     console.log(JSON.stringify(await request({ operation: 'claim', code: first })));
+  } else if (operation === 'settings') {
+    console.log(JSON.stringify(await request({ operation })));
   } else if (operation === 'current') {
     console.log(JSON.stringify(await request({ operation, lease })));
   } else if (operation === 'exec' && first) {
@@ -54,8 +56,8 @@ async function main() {
   } else if (['result', 'cancel'].includes(operation) && first) {
     console.log(JSON.stringify(await request({ operation, lease, executionId: first })));
   } else {
-    console.error('relay connect CODE | current | exec REQUEST_ID COMMAND | events EXECUTION_ID [AFTER] [--follow] | result EXECUTION_ID | cancel EXECUTION_ID');
-    console.error('Set RELAY_LEASE to the lease returned by connect before running other operations.');
+    console.error('relay connect CODE | settings | current | exec REQUEST_ID COMMAND | events EXECUTION_ID [AFTER] [--follow] | result EXECUTION_ID | cancel EXECUTION_ID');
+    console.error('Set RELAY_LEASE to the lease returned by connect before running session operations.');
     process.exitCode = 2;
   }
 }

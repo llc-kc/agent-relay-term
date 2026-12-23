@@ -2,3 +2,5 @@
 pairingCodeTtlSeconds: 300
 # Agent 成功接入后，控制该标签页的有效期
 agentLeaseTtlSeconds: 3600
+# Codex Node 工具单次 Relay 调用的超时
+agentNodeTimeoutSeconds: 180
