@@ -5,7 +5,7 @@ body { margin: 0; display: grid; grid-template-rows: 62px 44px 1fr; height: 100v
 .masthead, #toolbar, .actions, #tabs, .key-row { display: flex; align-items: center; gap: 10px; }
 .masthead { padding: 0 20px; background: var(--panel); }
 .brand { margin-right: auto; font-size: 17px; font-weight: 650; display: flex; align-items: center; gap: 10px; }
-.mark { display: inline-grid; place-items: center; width: 30px; height: 30px; background: var(--accent); color: #10231a; border-radius: 6px; font-family: monospace; font-weight: 700; }
+.mark { width: 34px; height: 34px; }
 button, input { font: inherit; }
 button { min-height: 31px; padding: 4px 10px; cursor: pointer; border: 1px solid var(--line); border-radius: 5px; color: inherit; background: #202a2a; white-space: nowrap; }
 button:hover { background: #304341; }

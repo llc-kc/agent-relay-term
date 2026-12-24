@@ -51,6 +51,28 @@ async function rename(from, to) {
   }
 }
 
+function linuxSandboxHelper(previousBuild) {
+  const previous = path.join(previousBuild, 'chrome-sandbox');
+  const requested = process.env.ART_LINUX_SANDBOX_HELPER;
+  const existingLink = fs.lstatSync(previous, { throwIfNoEntry: false })?.isSymbolicLink();
+  const source = requested || (existingLink && fs.existsSync(previous) ? previous : undefined);
+  if (!source) return undefined;
+
+  const helper = fs.realpathSync(source);
+  const stat = fs.statSync(helper);
+  if (!stat.isFile() || stat.uid !== 0 || (stat.mode & 0o7777) !== 0o4755) {
+    throw new Error('Expected a root-owned Chromium sandbox helper with mode 4755: ' + helper);
+  }
+  for (let directory = path.dirname(helper); ; directory = path.dirname(directory)) {
+    const parent = fs.statSync(directory);
+    if (parent.uid !== 0 || (parent.mode & 0o022) !== 0) {
+      throw new Error('Expected a root-managed directory for the Chromium sandbox helper: ' + directory);
+    }
+    if (directory === path.parse(directory).root) break;
+  }
+  return helper;
+}
+
 async function rebuild(requestedPlatform) {
   const windows = requestedPlatform === 'win32';
   if (!['win32', 'linux'].includes(requestedPlatform) || process.platform !== requestedPlatform || process.arch !== 'x64') {
@@ -62,6 +84,8 @@ async function rebuild(requestedPlatform) {
   const executable = windows ? 'Agent Relay Term.exe' : 'agent-relay-term';
   const internal = projectDirectory('_int');
   const dist = projectDirectory('dist');
+  const existing = path.join(dist, name);
+  const sandboxHelper = windows ? undefined : linuxSandboxHelper(existing);
   const stage = fs.mkdtempSync(path.join(internal, 'rebuild-'));
   const candidate = path.join(stage, name);
   console.log('Staging build in ' + stage);
@@ -72,7 +96,12 @@ async function rebuild(requestedPlatform) {
 
   fs.accessSync(path.join(candidate, executable), fs.constants.X_OK);
   fs.accessSync(path.join(candidate, 'resources', 'app.asar'), fs.constants.R_OK);
-  const existing = path.join(dist, name);
+  if (sandboxHelper) {
+    const bundledHelper = path.join(candidate, 'chrome-sandbox');
+    fs.unlinkSync(bundledHelper);
+    fs.symlinkSync(sandboxHelper, bundledHelper);
+    console.log('Using system Chromium sandbox helper: ' + sandboxHelper);
+  }
   const currentConfig = path.join(existing, 'config.yaml');
   const newConfig = path.join(candidate, 'config.yaml');
   if (fs.existsSync(currentConfig)) fs.copyFileSync(currentConfig, newConfig);

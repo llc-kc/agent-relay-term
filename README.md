@@ -1,4 +1,4 @@
-# Agent Relay Term
+# <img src="src/icon.png" width="40" height="40" align="absmiddle" alt=""> Agent Relay Term
 
 Agent Relay Term 是面向 Windows 11 和 Ubuntu 的桌面终端，支持 SSH、WSL 和 Linux 本机会话。用户可以把当前标签页中的 Bash 暂时交给同一台宿主机上的 Agent，并在原终端查看 Agent 的命令和输出。
 
@@ -23,5 +23,8 @@ Agent Relay Term 是面向 Windows 11 和 Ubuntu 的桌面终端，支持 SSH、
 应用启动时在可执行文件同目录自动创建 `agent-relay-term-logs`（开发模式下位于项目根目录）。每次打开或重连会话时，会在该目录创建 `relay-*.jsonl`，记录人工输入的命令、Agent 提交的完整命令和执行状态，以及交接和授权的生命周期。**Agent 执行记录**显示当前标签页的实时事件，**历史记录**也可查看旧位置的日志。
 
 人工命令采集依赖当前交互式 Bash 的命令历史和 `PS0`。应用会启用该会话的命令历史并清除历史忽略规则。采集范围为当前 Bash 中保留这些设置的命令。
+
+## 构建
+可以让agent帮你构建
 
 [Agent 操作与项目维护指南](.agents/skills/agent-relay-term/SKILL.md)

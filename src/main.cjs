@@ -418,6 +418,14 @@ async function listen() {
 }
 
 async function start() {
+  if (process.platform === 'linux' && app.isPackaged) {
+    try {
+      const icon = require('electron').nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
+      require('./linux-desktop.cjs').registerDesktop(icon.resize({ width: 256 }).toPNG());
+    } catch (error) {
+      console.warn('Unable to register desktop icon', error.message);
+    }
+  }
   fs.mkdirSync(logDirectory, { recursive: true, mode: 0o700 });
   fs.mkdirSync(legacyLogs, { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') {
