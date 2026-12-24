@@ -336,7 +336,7 @@ function agentRequest(message) {
     if (!session || session.mode !== 'agent_ready' || session.lease) throw new Error('Pairing code expired or session unavailable');
     const { agentLeaseTtlSeconds } = session.pair;
     session.pair = null;
-    session.lease = { token: secret(), expires: Date.now() + agentLeaseTtlSeconds * 1000 };
+    session.grantLease(secret(), Date.now() + agentLeaseTtlSeconds * 1000);
     session.record('agent_claimed', { expiresAt: new Date(session.lease.expires).toISOString() });
     send(session.tabId, 'notice', 'Agent 已接入，授权有效期 ' + agentLeaseTtlSeconds + ' 秒。');
     return { ...snapshot(session), lease: session.lease.token };

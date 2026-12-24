@@ -193,6 +193,11 @@ class Session {
     }
   }
 
+  grantLease(token, expires) {
+    this.requests.clear();
+    this.lease = { token, expires };
+  }
+
   execute(requestId, command) {
     if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(requestId)) throw new Error('Invalid requestId');
     if (typeof command !== 'string' || !command.trim() || command.includes('\0') || Buffer.byteLength(command) > 2800) {
@@ -204,7 +209,7 @@ class Session {
       return { executionId: previous.id };
     }
     if (this.mode !== 'agent_ready' || this.run || !this.terminal || this.logError) throw new Error('Session is not ready');
-    if (this.requests.size >= MAX_RUNS) throw new Error('Session history limit reached. Reconnect to start a new session.');
+    if (this.runs.size >= MAX_RUNS) throw new Error('Session history limit reached. Reconnect to start a new session.');
     const run = { id: randomBytes(6).toString('hex'), requestId, command, events: [], bytes: 0, status: 'accepted' };
     this.append(run, 'accepted', { command, requestId });
     this.run = run;

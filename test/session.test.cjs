@@ -51,6 +51,7 @@ test('same Bash preserves manual cwd and environment, persists Agent history and
     await waitUntil(() => data.join('').includes('[manual /tmp]'));
     await session.arm();
     assert.equal(session.mode, 'agent_ready');
+    session.grantLease('first-test-lease', Date.now() + 60_000);
     const command = 'printf "[agent %s %s]\\n" "$PWD" "$RELAY_TEST_VALUE"; export RELAY_TEST_VALUE=after; false';
     const { executionId } = session.execute('req-1', command);
     assert.equal(session.execute('req-1', command).executionId, executionId);
@@ -80,6 +81,22 @@ test('same Bash preserves manual cwd and environment, persists Agent history and
     assert.ok(events.some(event => event.type === 'handoff_ready'));
     assert.ok(events.some(event => event.type === 'handoff_ended'));
     assert.ok(!events.some(event => event.text?.includes('[manual')));
+
+    await session.arm();
+    session.grantLease('second-test-lease', Date.now() + 60_000);
+    const repeated = session.execute('req-1', command);
+    assert.notEqual(repeated.executionId, executionId);
+    assert.deepEqual(session.execute('req-1', command), repeated);
+    await waitUntil(() => !session.run);
+    assert.match(session.runs.get(repeated.executionId).events
+      .filter(event => event.type === 'output').map(event => event.text).join(''), /\[agent \/tmp after\]/);
+    const changed = session.execute('req-2', 'true');
+    assert.notEqual(changed.executionId, next.executionId);
+    await waitUntil(() => !session.run);
+    assert.equal(session.runs.get(changed.executionId).status, 'succeeded');
+    assert.equal(session.runs.get(executionId), run);
+    session.release();
+    await waitUntil(() => session.mode === 'manual');
   } finally {
     session.close();
     fs.rmSync(directory, { recursive: true, force: true });
