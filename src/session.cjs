@@ -193,8 +193,38 @@ class Session {
     }
   }
 
+  getOrIssuePair(config, now = Date.now()) {
+    if (this.lease) throw new Error('Agent 已接入。收回控制后可重新交接。');
+    if (this.mode !== 'agent_ready') throw new Error('终端当前无法交接');
+    if (!this.pair) {
+      const { pairingCodeTtlSeconds, agentLeaseTtlSeconds } = config;
+      this.pair = {
+        code: randomBytes(24).toString('hex'),
+        expires: now + pairingCodeTtlSeconds * 1000,
+        agentLeaseTtlSeconds
+      };
+      this.record('pairing_issued', { expiresAt: new Date(this.pair.expires).toISOString() });
+    }
+    this.expirePair(now);
+    return this.pair;
+  }
+
+  expirePair(now = Date.now()) {
+    if (this.pair && !this.pair.expired && this.pair.expires <= now) {
+      // Retain the issued code until the handoff ends, even after it expires.
+      this.pair.expired = true;
+      this.record('pairing_expired');
+    }
+  }
+
+  canClaimPair(code, now = Date.now()) {
+    return this.mode === 'agent_ready' && !this.lease && !!this.pair &&
+      !this.pair.expired && this.pair.code === code && this.pair.expires > now;
+  }
+
   grantLease(token, expires) {
     this.requests.clear();
+    this.pair = null;
     this.lease = { token, expires };
   }
 

@@ -14,6 +14,8 @@ Agent Relay Term 是面向 Windows 11 和 Ubuntu 的桌面终端，支持 SSH、
 
 接入码从签发时开始计时，执行授权从配对成功时开始计时。应用每次签发接入码时读取可执行文件旁的 `config.yaml`，由 `pairingCodeTtlSeconds` 和 `agentLeaseTtlSeconds` 分别指定两个有效期。
 
+同一次交接中，重复点击 **复制接入命令** 始终复制原接入码，不刷新有效期，即使接入码已经过期也是如此。过期后必须先收回控制，再次交给 Agent 才能签发新接入码；已经兑换执行授权的接入码不能再次使用。
+
 `agentNodeTimeoutSeconds` 配置 Codex Node 工具单次 Relay 调用的超时，默认 180 秒。与接入命令使用相同的 CLI 前缀运行 `settings`，即可在接入前读取 `nodeTimeoutMs`。Agent 将该值作为 Node 工具的 `timeout_ms` 参数。保存配置后，下次查询 `settings` 即可读取新值。
 
 桌面应用把 Agent 提交的非交互命令交由该会话中的 Bash 执行，并记录输出与退出状态。每条命令最长 2800 个 UTF-8 字节，每次执行最多保留约 1 MiB 输出。

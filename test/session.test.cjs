@@ -29,6 +29,66 @@ async function waitUntil(check) {
   throw new Error('Timed out waiting for terminal');
 }
 
+test('pairing code is stable until release, including after expiry, and can only be claimed once', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-pair-test-'));
+  const session = new Session({ id: 'test-tab', name: 'test' }, directory, () => {});
+  const other = new Session({ id: 'other-tab', name: 'other' }, directory, () => {});
+  const config = { pairingCodeTtlSeconds: 30, agentLeaseTtlSeconds: 60 };
+  const now = Date.now();
+  async function arm(target) {
+    target.terminal = { write() {}, kill() {} };
+    const ready = target.arm();
+    target.frame({ kind: 'R' });
+    await ready;
+  }
+  try {
+    await arm(session);
+    await arm(other);
+    const first = session.getOrIssuePair(config, now);
+    const originalCode = first.code;
+    const otherPair = other.getOrIssuePair(config, now);
+    assert.notEqual(originalCode, otherPair.code);
+    assert.equal(first.expires, now + 30_000);
+    assert.equal(session.getOrIssuePair(null, now + 10_000), first);
+    assert.equal(session.getOrIssuePair({ pairingCodeTtlSeconds: 100, agentLeaseTtlSeconds: 200 }, now + 20_000), first);
+    assert.equal(first.expires, now + 30_000);
+    assert.equal(first.agentLeaseTtlSeconds, 60);
+    assert.equal(session.canClaimPair(originalCode, now + 29_999), true);
+    assert.equal(session.canClaimPair(originalCode, now + 30_000), false);
+    session.expirePair(now + 31_000);
+    session.expirePair(now + 32_000);
+    assert.equal(session.getOrIssuePair(null, now + 40_000), first);
+    assert.equal(first.code, originalCode);
+    assert.equal(first.expires, now + 30_000);
+    assert.equal(session.canClaimPair(originalCode, now + 40_000), false);
+    const events = () => fs.readFileSync(session.logPath, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(events().filter(event => event.type === 'pairing_issued').length, 1);
+    assert.equal(events().filter(event => event.type === 'pairing_expired').length, 1);
+
+    session.release();
+    assert.equal(session.pair, null);
+    assert.equal(other.pair, otherPair);
+    session.frame({ kind: 'L' });
+    await arm(session);
+    const next = session.getOrIssuePair(config, now + 50_000);
+    assert.notEqual(next.code, originalCode);
+    assert.equal(next.expires, now + 80_000);
+    assert.equal(session.canClaimPair(originalCode, now + 51_000), false);
+    assert.equal(session.canClaimPair(next.code, now + 51_000), true);
+    session.grantLease('test-lease', now + 111_000);
+    assert.equal(session.pair, null);
+    assert.equal(session.canClaimPair(next.code, now + 52_000), false);
+    assert.throws(() => session.getOrIssuePair(config, now + 52_000), /Agent 已接入/);
+    assert.equal(session.lease.expires, now + 111_000);
+    assert.equal(events().filter(event => event.type === 'pairing_issued').length, 2);
+    assert.ok(!events().some(event => JSON.stringify(event).includes(originalCode)));
+  } finally {
+    session.close();
+    other.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('same Bash preserves manual cwd and environment, persists Agent history and returns control', {
   skip: process.platform !== 'linux'
 }, async () => {

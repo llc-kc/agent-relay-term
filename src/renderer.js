@@ -365,7 +365,9 @@ $('handoff').onclick = handle(async () => {
   notice('');
   try {
     const seconds = await api.handoff(view.id);
-    if (view.id === activeId) notice('接入命令已复制，在 ' + seconds + ' 秒内可用。');
+    if (view.id === activeId) notice(seconds > 0
+      ? '接入命令已复制，剩余有效期 ' + seconds + ' 秒。'
+      : '原接入命令已复制，但已过期。请先收回控制，再交给 Agent 生成新命令。');
   } catch (error) {
     if (view.id === activeId) notice(error.message);
   }

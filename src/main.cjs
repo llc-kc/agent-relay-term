@@ -300,14 +300,12 @@ function registerUI() {
       const session = sessions.get(id);
       if (!session) throw new Error('请先连接当前终端');
       if (session.lease) throw new Error('Agent 已接入。收回控制后可重新交接。');
-      const { pairingCodeTtlSeconds, agentLeaseTtlSeconds } = handoffConfig();
+      const config = session.pair ? null : handoffConfig();
       if (session.mode === 'manual') await session.arm();
       if (sessions.get(id) !== session || session.mode !== 'agent_ready') throw new Error('终端当前无法交接');
-      const pair = { code: secret(), expires: Date.now() + pairingCodeTtlSeconds * 1000, agentLeaseTtlSeconds };
+      const pair = session.getOrIssuePair(config);
       clipboard.writeText(cliInvocation() + ' connect ' + pair.code);
-      session.pair = pair;
-      session.record('pairing_issued', { expiresAt: new Date(pair.expires).toISOString() });
-      return pairingCodeTtlSeconds;
+      return pair.expired ? 0 : Math.max(0, Math.ceil((pair.expires - Date.now()) / 1000));
     },
     release: id => sessions.get(id)?.release(),
     logs: () => listHistory().map(({ id, filename, modified }) => ({ id, filename, modified })),
@@ -332,10 +330,9 @@ function agentRequest(message) {
   }
   if (message.operation === 'claim') {
     if (typeof message.code !== 'string') throw new Error('Pairing code required');
-    const session = [...sessions.values()].find(value => value.pair?.code === message.code && value.pair.expires > Date.now());
-    if (!session || session.mode !== 'agent_ready' || session.lease) throw new Error('Pairing code expired or session unavailable');
+    const session = [...sessions.values()].find(value => value.canClaimPair(message.code));
+    if (!session) throw new Error('Pairing code expired or session unavailable');
     const { agentLeaseTtlSeconds } = session.pair;
-    session.pair = null;
     session.grantLease(secret(), Date.now() + agentLeaseTtlSeconds * 1000);
     session.record('agent_claimed', { expiresAt: new Date(session.lease.expires).toISOString() });
     send(session.tabId, 'notice', 'Agent 已接入，授权有效期 ' + agentLeaseTtlSeconds + ' 秒。');
@@ -407,10 +404,7 @@ async function listen() {
   const expiry = setInterval(() => {
     for (const session of sessions.values()) {
       if (session.lease && session.lease.expires <= Date.now()) session.release('lease_expired');
-      if (session.pair && session.pair.expires <= Date.now()) {
-        session.pair = null;
-        session.record('pairing_expired');
-      }
+      session.expirePair();
     }
   }, 1000);
   expiry.unref();
