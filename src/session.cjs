@@ -4,7 +4,6 @@ const path = require('node:path');
 const { createAuditBootstrap, createBridge, framePrefix, FrameParser } = require('./bridge.cjs');
 
 const OUTPUT_LIMIT = 1024 * 1024;
-const MAX_RUNS = 100;
 
 class Session {
   constructor(profile, directory, publish, tab = { id: profile.id, number: 1 }) {
@@ -239,7 +238,6 @@ class Session {
       return { executionId: previous.id };
     }
     if (this.mode !== 'agent_ready' || this.run || !this.terminal || this.logError) throw new Error('Session is not ready');
-    if (this.runs.size >= MAX_RUNS) throw new Error('Session history limit reached. Reconnect to start a new session.');
     const run = { id: randomBytes(6).toString('hex'), requestId, command, events: [], bytes: 0, status: 'accepted' };
     this.append(run, 'accepted', { command, requestId });
     this.run = run;

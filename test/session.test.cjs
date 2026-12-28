@@ -89,6 +89,33 @@ test('pairing code is stable until release, including after expiry, and can only
   }
 });
 
+test('a session can execute more than 100 commands and retain execution history', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-run-history-test-'));
+  const session = new Session({ id: 'test-tab', name: 'test' }, directory, () => {});
+  try {
+    session.terminal = { write() {}, kill() {} };
+    session.setMode('agent_ready');
+    session.grantLease('test-lease', Date.now() + 60_000);
+    const executions = [];
+    for (let index = 1; index <= 101; index++) {
+      const { executionId } = session.execute(`request-${index}`, ':');
+      session.frame({ kind: 'S', id: executionId });
+      session.frame({ kind: 'D', id: executionId, code: 0 });
+      executions.push(executionId);
+    }
+
+    assert.equal(session.runs.size, 101);
+    assert.equal(session.runs.get(executions[0]).status, 'succeeded');
+    assert.equal(session.runs.get(executions[100]).status, 'succeeded');
+    assert.deepEqual(session.execute('request-1', ':'), { executionId: executions[0] });
+    const events = fs.readFileSync(session.logPath, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(events.filter(event => event.type === 'accepted').map(event => event.executionId), executions);
+  } finally {
+    session.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('same Bash preserves manual cwd and environment, persists Agent history and returns control', {
   skip: process.platform !== 'linux'
 }, async () => {
