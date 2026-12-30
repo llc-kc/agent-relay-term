@@ -70,12 +70,15 @@ Append these arguments to the same CLI invocation prefix.
 | `current` | Show the authorized session and its connection state. |
 | `exec request-1 "pwd"` | Submit a command and return its `executionId`. Use a new request ID for each new command. After an uncertain submission, retry with the same request ID and identical command to retrieve the same execution. |
 | `exec request-2 --stdin` | Submit the command text from the CLI process's standard input to avoid host-shell quoting. |
+| `upload -- LOCAL_FILE REMOTE_ABSOLUTE_PATH` | Stream a local file via SFTP on the authorized SSH tab. Returns JSON with `status`, `remotePath`, and `bytes` on success. |
 | `events EXECUTION_ID AFTER` | Return new JSONL events since the last received `seq` and exit. Start at `0`. |
 | `events EXECUTION_ID AFTER --follow` | Stream JSONL events until execution ends. Use the configured Node tool timeout for brief live monitoring. |
 | `result EXECUTION_ID` | Query execution status, exit code, and trailing output. |
 | `cancel EXECUTION_ID` | Request interruption. Check subsequent events or the result to confirm the outcome. |
 
 Commands must be non-interactive and at most 2800 UTF-8 bytes. The session retains up to about 1 MiB of output per execution. Submitted command text is recorded in the execution history. Keep passwords and tokens out of command text. If the connection drops or cancellation cannot be confirmed, check the recorded outcome before retrying. If access has expired or been revoked and work remains, request a fresh handoff.
+
+For uploads, use a regular file on the desktop host and an absolute destination with an existing parent directory. SFTP uses the tab's original SSH host and login user, regardless of the Bash working directory or any nested login. An existing destination causes the upload to fail. Wait for the upload response before sending the next command. If the response is lost during publication, check the remote destination before retrying.
 
 ## Maintain and build the application
 

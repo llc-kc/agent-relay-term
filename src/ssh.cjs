@@ -1,7 +1,8 @@
 const { EventEmitter } = require('node:events');
 const { StringDecoder } = require('node:string_decoder');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
+const { posix } = require('node:path');
 const { Client, utils } = require('ssh2');
 
 const fingerprint = key => 'SHA256:' + createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
@@ -57,6 +58,72 @@ class SshTerminal extends EventEmitter {
   onData(listener) { this.on('data', listener); }
   onExit(listener) { this.once('exit', listener); }
   write(text) { this.channel?.write(text); }
+
+  async upload(destination, chunks, signal, checkLease) {
+    signal.throwIfAborted();
+    const sftp = await new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      this.client.sftp((error, channel) => {
+        signal.removeEventListener('abort', abort);
+        if (signal.aborted) channel?.end();
+        else if (error) reject(error);
+        else resolve(channel);
+      });
+    });
+    const directory = posix.dirname(destination);
+    const temporary = (directory === '/' ? '' : directory) + '/.agent-relay-' + randomUUID() + '.part';
+    const channel = new AbortController();
+    const stop = error => channel.abort(error);
+    sftp.once('close', () => stop(new Error('SFTP channel closed')));
+    sftp.on('error', stop);
+    const call = (method, ...args) => new Promise((resolve, reject) => {
+      channel.signal.throwIfAborted();
+      const abort = () => reject(channel.signal.reason);
+      channel.signal.addEventListener('abort', abort, { once: true });
+      const done = (error, value) => {
+        channel.signal.removeEventListener('abort', abort);
+        if (error) reject(error);
+        else resolve(value);
+      };
+      try { sftp[method](...args, done); } catch (error) { done(error); }
+    });
+    let cleanupTimer;
+    const abort = () => {
+      cleanupTimer = setTimeout(() => stop(signal.reason), 5000).unref();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    let handle;
+    let temporaryExists = false;
+    let offset = 0;
+    try {
+      signal.throwIfAborted();
+      handle = await call('open', temporary, 'wx', 0o600);
+      temporaryExists = true;
+      const transferSignal = AbortSignal.any([signal, channel.signal]);
+      for await (const chunk of chunks(transferSignal)) {
+        transferSignal.throwIfAborted();
+        await call('write', handle, chunk, 0, chunk.length, offset);
+        offset += chunk.length;
+      }
+      signal.throwIfAborted();
+      await call('close', handle);
+      handle = null;
+      checkLease();
+      await call('rename', temporary, destination);
+      temporaryExists = false;
+      return offset;
+    } finally {
+      try {
+        if (handle) await call('close', handle).catch(() => {});
+        if (temporaryExists) await call('unlink', temporary).catch(() => {});
+      } finally {
+        signal.removeEventListener('abort', abort);
+        clearTimeout(cleanupTimer);
+        sftp.end();
+      }
+    }
+  }
 
   resize(cols, rows) {
     this.size = { cols, rows };

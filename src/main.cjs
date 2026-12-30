@@ -8,6 +8,7 @@ const { listLocal, launchLocal } = require('./local.cjs');
 const { SshTerminal } = require('./ssh.cjs');
 const { Credentials, available: credentialStorageAvailable } = require('./credentials.cjs');
 const { Session } = require('./session.cjs');
+const { serveAgent } = require('./agent-socket.cjs');
 
 const secret = () => randomBytes(24).toString('hex');
 const data = process.env.RELAY_HOME || path.join(app.getPath('appData'), 'agent-relay-term');
@@ -323,7 +324,7 @@ function snapshot(session) {
   return { tabId: session.tabId, name: session.tabName, sessionId: session.id, mode: session.mode, expiresAt: session.lease?.expires };
 }
 
-function agentRequest(message) {
+function agentRequest(message, transport) {
   if (message.clientKey !== clientKey) throw new Error('Invalid local client');
   if (message.operation === 'settings') {
     return { nodeTimeoutMs: handoffConfig().agentNodeTimeoutSeconds * 1000 };
@@ -343,6 +344,7 @@ function agentRequest(message) {
   if (!session) throw new Error('Lease expired or revoked');
   if (message.operation === 'current') return snapshot(session);
   if (message.operation === 'exec') return session.execute(message.requestId, message.command);
+  if (message.operation === 'upload') return session.upload(message.remotePath, message.bytes, transport);
   const run = session.runs.get(message.executionId);
   if (!run) throw new Error('Unknown executionId');
   if (message.operation === 'cancel') {
@@ -370,31 +372,7 @@ async function listen() {
     const parent = process.env.XDG_RUNTIME_DIR || '/tmp';
     address = path.join(fs.mkdtempSync(path.join(parent, 'art-')), 'relay.sock');
   }
-  server = net.createServer(socket => {
-    socket.setEncoding('utf8');
-    socket.setTimeout(125_000, () => socket.destroy());
-    socket.on('error', () => socket.destroy());
-    let payload = '';
-    let received = false;
-    socket.on('data', chunk => {
-      if (received) return;
-      payload += chunk;
-      if (payload.length > 16_384) {
-        socket.destroy();
-        return;
-      }
-      const end = payload.indexOf('\n');
-      if (end < 0) return;
-      received = true;
-      let response;
-      try {
-        response = { ok: true, value: agentRequest(JSON.parse(payload.slice(0, end))) };
-      } catch (error) {
-        response = { ok: false, error: error.message };
-      }
-      if (!socket.destroyed) socket.end(JSON.stringify(response) + '\n');
-    });
-  });
+  server = net.createServer(socket => serveAgent(socket, agentRequest));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(address, resolve);

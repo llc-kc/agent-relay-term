@@ -46,6 +46,7 @@ class Session {
       this.logError = error.message;
       if (type === 'session_opened') throw new Error('无法创建标签页日志：' + error.message);
       if (type === 'accepted') throw new Error('无法写入历史，命令未提交');
+      if (type === 'upload_started') throw new Error('无法写入历史，上传未开始');
       this.releasing = true;
     }
     return event;
@@ -82,6 +83,7 @@ class Session {
     terminal.onExit(({ exitCode, reason }) => {
       if (this.terminal !== terminal) return;
       this.terminal = null;
+      this.transfer?.abort(new Error('SSH disconnected'));
       this.finishArming(new Error('终端已退出，交接中止'));
       this.parser.flush();
       this.finish('unknown', { reason: this.profile.kind ? 'Terminal exited' : 'SSH disconnected' });
@@ -168,6 +170,7 @@ class Session {
       return;
     }
     if (frame.kind === 'L') {
+      this.transfer?.abort(new Error('Bash bridge exited'));
       this.record('handoff_ended');
       this.finishArming(new Error('Bash 已退出交接'));
       this.finish('unknown', { reason: 'Bash bridge exited' });
@@ -227,6 +230,40 @@ class Session {
     this.lease = { token, expires };
   }
 
+  async upload(remotePath, bytes, transport) {
+    const lease = this.lease;
+    if (!lease || lease.expires <= Date.now()) throw new Error('Lease expired or revoked');
+    if (this.profile.kind || !this.terminal?.upload) throw new Error('Upload requires an SSH session with SFTP');
+    if (this.mode !== 'agent_ready' || this.transfer || this.logError) throw new Error('Session is not ready');
+    if (typeof remotePath !== 'string' || !remotePath.startsWith('/') ||
+        remotePath.endsWith('/') || remotePath.includes('\0') ||
+        ['.', '..'].includes(path.posix.basename(remotePath))) {
+      throw new Error('Upload requires an absolute remote file path');
+    }
+    if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error('Invalid upload size');
+
+    const fields = { source: 'agent', remotePath, bytes };
+    this.record('upload_started', fields);
+    const transfer = this.transfer = new AbortController();
+    const signal = AbortSignal.any([transfer.signal, transport.signal]);
+    const checkLease = () => {
+      signal.throwIfAborted();
+      if (this.lease !== lease || lease.expires <= Date.now()) throw new Error('Lease expired or revoked');
+    };
+    try {
+      const written = await this.terminal.upload(remotePath, transport.readUpload, signal, checkLease);
+      this.record('upload_succeeded', fields);
+      return { status: 'succeeded', remotePath, bytes: written };
+    } catch (error) {
+      const failure = signal.aborted ? signal.reason : error;
+      this.record('upload_failed', { ...fields, reason: failure.message });
+      throw failure;
+    } finally {
+      this.transfer = null;
+      if (this.logError && this.lease === lease) this.release('history_error');
+    }
+  }
+
   execute(requestId, command) {
     if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(requestId)) throw new Error('Invalid requestId');
     if (typeof command !== 'string' || !command.trim() || command.includes('\0') || Buffer.byteLength(command) > 2800) {
@@ -237,7 +274,7 @@ class Session {
       if (previous.command !== command) throw new Error('requestId was already used with another command');
       return { executionId: previous.id };
     }
-    if (this.mode !== 'agent_ready' || this.run || !this.terminal || this.logError) throw new Error('Session is not ready');
+    if (this.mode !== 'agent_ready' || this.run || this.transfer || !this.terminal || this.logError) throw new Error('Session is not ready');
     const run = { id: randomBytes(6).toString('hex'), requestId, command, events: [], bytes: 0, status: 'accepted' };
     this.append(run, 'accepted', { command, requestId });
     this.run = run;
@@ -279,6 +316,7 @@ class Session {
   release(reason = 'requested') {
     if (this.mode !== 'manual' && this.mode !== 'disconnected') this.record('handoff_release', { reason });
     this.lease = null;
+    this.transfer?.abort(new Error('Lease expired or revoked'));
     this.pair = null;
     this.releasing = true;
     if (this.run) {
@@ -295,6 +333,7 @@ class Session {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.transfer?.abort(new Error('Session closed'));
     this.record('session_closed');
     this.finishArming(new Error('终端已关闭，交接中止'));
     this.finish('unknown', { reason: 'Session closed' });

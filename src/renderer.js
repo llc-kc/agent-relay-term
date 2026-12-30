@@ -431,7 +431,8 @@ $('history').onclick = handle(async () => {
           const row = document.createElement('pre');
           row.className = 'run';
           const detail = event.source === 'manual' ? '人工 · ' + event.command :
-            [event.type, event.from && event.from + ' → ' + event.to, event.reason, event.expiresAt].filter(Boolean).join(' · ');
+            [event.type, event.remotePath, event.remotePath && event.bytes + ' 字节',
+              event.from && event.from + ' → ' + event.to, event.reason, event.expiresAt].filter(Boolean).join(' · ');
           row.textContent = new Date(event.time).toLocaleString() + ' · ' + detail;
           body.prepend(row);
         }
